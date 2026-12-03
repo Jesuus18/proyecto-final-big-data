@@ -1,0 +1,66 @@
+name: iberian-cluster
+
+x-spark: &spark
+  image: iberian-spark:3.5.3
+
+x-worker: &worker
+  <<: *spark
+  depends_on: [master]
+  volumes:
+    - datos:/opt/datos
+
+services:
+
+  master:
+    <<: *spark
+    build: .
+    container_name: iberian-master
+    hostname: iberian-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master",
+              "--host", "iberian-master", "--port", "7077", "--webui-port", "8080"]
+    ports:
+      - "8080:8080"     # estado del clúster
+
+  worker-1:
+    <<: *worker
+    container_name: iberian-worker-1
+    hostname: iberian-worker-1
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker",
+              "spark://iberian-master:7077", "--cores", "2", "--memory", "2g",
+              "--work-dir", "/opt/spark/work-dir"]
+    ports:
+      - "8081:8081"
+
+  worker-2:
+    <<: *worker
+    container_name: iberian-worker-2
+    hostname: iberian-worker-2
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker",
+              "spark://iberian-master:7077", "--cores", "2", "--memory", "2g",
+              "--work-dir", "/opt/spark/work-dir"]
+    ports:
+      - "8082:8081"
+
+  jupyter:
+    <<: *spark
+    container_name: iberian-driver
+    hostname: iberian-driver
+    depends_on: [worker-1, worker-2]
+    command: ["python3", "-m", "jupyterlab", "--ip=0.0.0.0", "--port=8888", "--no-browser",
+              "--ServerApp.root_dir=/home/spark/notebooks"]
+    environment:
+      JUPYTER_TOKEN: spark        # clúster local de pruebas
+    ports:
+      - "127.0.0.1:8888:8888"     # JupyterLab
+      - "4040:4040"               # Spark UI de la aplicación
+      - "127.0.0.1:10000:10000"   # servidor Thrift para Power BI
+      - "127.0.0.1:10001:10001"   # lo mismo, con transporte HTTP
+    volumes:
+      - ../notebooks:/home/spark/notebooks
+      - ./spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+      - datos:/opt/datos
+      - metastore:/opt/metastore
+
+volumes:
+  datos:
+  metastore:
